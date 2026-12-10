@@ -35,11 +35,13 @@ module tt_um_vga_example (
         .vpos(vpos)
     );
 
-    // Low-resolution pixel art: 160 x 120
+    // 160 x 120 pixel art
     wire [7:0] x = hpos[9:2];
     wire [7:0] y = vpos[9:2];
 
-    // Animation counter
+    wire dither = x[0] ^ y[0];
+
+    // Animation
     reg [7:0] frame;
     reg previous_vsync;
 
@@ -55,55 +57,116 @@ module tt_um_vga_example (
         end
     end
 
-    // Simple dithering
-    wire dither = x[0] ^ y[0];
+    // ====================================
+    // MOUNTAINS
+    // ====================================
 
-    // Mountain silhouettes
+    wire [5:0] mountain_slope =
+        x[6] ? ~x[5:0] : x[5:0];
+
     wire [7:0] mountain_edge =
-        x[6] ?
-        8'd30 + {2'b00, x[5:0]} :
-        8'd93 - {2'b00, x[5:0]};
+        8'd20 + {2'b00, mountain_slope};
 
     wire mountain = y >= mountain_edge;
 
-    wire snowcap =
+    wire mountain_snow =
         mountain &&
-        (y < mountain_edge + 8'd8) &&
-        (y < 8'd55);
+        (y < mountain_edge + 8'd9) &&
+        (y < 8'd48);
 
-    // Simple octagonal sun
+    // ====================================
+    // SUN / MOON
+    // ====================================
+
     wire sun =
-        (x >= 8'd105) &&
-        (x < 8'd129) &&
-        (y >= 8'd16) &&
-        (y < 8'd36) &&
-        !((x < 8'd109 || x >= 8'd125) &&
-          (y < 8'd20 || y >= 8'd32));
+        (x >= 8'd112) &&
+        (x < 8'd134) &&
+        (y >= 8'd14) &&
+        (y < 8'd34) &&
+        !((x < 8'd116 || x >= 8'd130) &&
+          (y < 8'd18 || y >= 8'd30));
 
-    // Procedural city skyline
-    wire [4:0] building_id = x[7:3];
+    // ====================================
+    // UNEVEN SNOWY TERRAIN
+    // ====================================
 
-    wire [3:0] building_hash =
-        building_id[3:0] ^ building_id[4:1];
+    wire [4:0] hill_slope =
+        x[5] ? ~x[4:0] : x[4:0];
 
-    wire [7:0] roof =
-        8'd90 - {3'b000, building_hash, 1'b0};
+    wire [7:0] ground_edge =
+        8'd83 + {5'b00000, hill_slope[4:2]};
 
-    wire building =
-        (y >= roof) &&
-        (y < 8'd100) &&
-        (x[2:0] != 3'd7);
+    // ====================================
+    // STAGGERED MOUNTAIN VILLAGE
+    // ====================================
 
+    wire [3:0] house_id = x[7:4];
+    wire [3:0] house_x = x[3:0];
+
+    wire [3:0] house_hash =
+        house_id ^ {house_id[1:0], house_id[3:2]};
+
+    // Different elevations for each house
+    wire [7:0] house_base =
+        8'd86 + {4'b0000, house_hash};
+
+    // Different building heights
+    wire [7:0] house_top =
+        house_base - 8'd14 -
+        {4'b0000, house_hash[2:0], 1'b0};
+
+    wire house =
+        (house_x >= 4'd3) &&
+        (house_x <= 4'd12) &&
+        (y >= house_top) &&
+        (y < house_base);
+
+    // Triangular roof
+    wire [3:0] roof_distance =
+        house_x[3] ? ~house_x : house_x;
+
+    wire [7:0] roof_top =
+        house_top - {4'b0000, roof_distance};
+
+    wire roof =
+        (house_x >= 4'd1) &&
+        (house_x <= 4'd14) &&
+        (y >= roof_top) &&
+        (y < house_top);
+
+    // Snow along roof
     wire roof_snow =
-        building && (y == roof);
+        roof && (y == roof_top);
 
+    // Warm glowing windows
     wire window_pixel =
-        building &&
-        (y > roof + 8'd2) &&
-        (x[1:0] == 2'b01) &&
-        (y[1:0] == 2'b01);
+        house &&
+        (y > house_top + 8'd3) &&
+        (y[2:0] == 3'd3 ||
+         y[2:0] == 3'd4) &&
+        (house_x == 4'd5 ||
+         house_x == 4'd6 ||
+         house_x == 4'd9 ||
+         house_x == 4'd10);
 
-    // Single animated snowfall layer
+    // Small door
+    wire door =
+        house &&
+        (y >= house_base - 8'd5) &&
+        (house_x == 4'd7 ||
+         house_x == 4'd8);
+
+    // ====================================
+    // FOREGROUND SNOW
+    // ====================================
+
+    wire [7:0] foreground_edge =
+        8'd108 + {5'b00000, hill_slope[4:2]};
+
+    // ====================================
+    // ANIMATED SNOWFALL
+    // ====================================
+
     wire [7:0] snow_y =
         y - {2'b00, frame[7:2]};
 
@@ -115,30 +178,43 @@ module tt_um_vga_example (
         (snow_hash == 6'd21) &&
         (snow_y[3:0] == 4'd3);
 
-    // Scene renderer
+    // ====================================
+    // SCENE RENDERER
+    // ====================================
+
     always @(*) begin
 
-        // Sky and lighting modes
+        // Layer 1: Sky
         case (ui_in[1:0])
 
             // Sunrise
-            2'b00:
-                rgb = (y < 8'd35) ?
-                    6'b01_01_10 : 6'b11_10_10;
+            2'b00: begin
+                if (y < 8'd25)
+                    rgb = 6'b01_01_10;
+                else if (y < 8'd50)
+                    rgb = 6'b10_01_10;
+                else
+                    rgb = 6'b11_10_10;
+            end
 
             // Sunset
-            2'b01:
-                rgb = (y < 8'd35) ?
-                    6'b01_00_10 : 6'b11_01_10;
+            2'b01: begin
+                if (y < 8'd25)
+                    rgb = 6'b01_00_10;
+                else if (y < 8'd50)
+                    rgb = 6'b10_01_10;
+                else
+                    rgb = 6'b11_01_10;
+            end
 
             // Overcast
             2'b10:
-                rgb = (y < 8'd35) ?
+                rgb = (y < 8'd40) ?
                     6'b01_01_10 : 6'b10_10_11;
 
             // Night
             2'b11:
-                rgb = (y < 8'd35) ?
+                rgb = (y < 8'd40) ?
                     6'b00_00_01 : 6'b00_01_10;
 
             default:
@@ -146,42 +222,50 @@ module tt_um_vga_example (
 
         endcase
 
-        // Sun
+        // Layer 2: Sun or moon
         if (sun && ui_in[1:0] != 2'b10)
             rgb = (ui_in[1:0] == 2'b11) ?
                 6'b10_10_11 : 6'b11_10_01;
 
-        // Mountains
+        // Layer 3: Mountains
         if (mountain)
-            rgb = 6'b01_01_10;
+            rgb = (ui_in[1:0] == 2'b11) ?
+                6'b00_01_01 : 6'b01_01_10;
 
-        // Mountain snow
-        if (snowcap)
+        // Layer 4: Mountain snowcaps
+        if (mountain_snow)
             rgb = dither ?
                 6'b11_11_11 : 6'b10_10_11;
 
-        // Snowy ground
-        if (y >= 8'd85)
+        // Layer 5: Uneven snowy hillside
+        if (y >= ground_edge)
             rgb = 6'b10_10_11;
 
-        // Buildings
-        if (building)
-            rgb = 6'b01_01_01;
+        // Layer 6: Houses
+        if (house)
+            rgb = house_id[0] ?
+                6'b01_01_01 : 6'b01_00_01;
 
-        // Snow-covered rooftops
+        // Layer 7: Sloping roofs
+        if (roof)
+            rgb = 6'b10_10_11;
+
         if (roof_snow)
             rgb = 6'b11_11_11;
 
-        // Warm windows
+        // Layer 8: Glowing windows
         if (window_pixel)
             rgb = 6'b11_10_01;
 
-        // Foreground snow
-        if (y >= 8'd100)
+        if (door)
+            rgb = 6'b00_00_01;
+
+        // Layer 9: Foreground snow
+        if (y >= foreground_edge)
             rgb = dither ?
                 6'b10_10_11 : 6'b11_11_11;
 
-        // Falling snow
+        // Layer 10: Falling snow
         if (!ui_in[3] && snowflake)
             rgb = 6'b11_11_11;
 
