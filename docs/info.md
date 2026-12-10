@@ -8,7 +8,7 @@ You can also include images in this folder and reference them in the markdown. E
 -->
 
 
-# FROST '86 — Winter Sunrise
+# Snowy Mountain Town — Winter Sunrise
 
 Snowy Mountain Town is a standalone animated pixel-art graphics chip inspired
 by nostalgic Japanese landscapes and retro 1980s video games.
